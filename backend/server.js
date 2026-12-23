@@ -27,12 +27,37 @@ const statuses = ["To Do", "In Progress", "Completed"];
 // SECURITY AND MIDDLEWARE
 // ===============================
 
+app.set("trust proxy", 1);
+
 app.use(helmet());
+
+// Explicitly allow the local and deployed frontends.
+const allowedOrigins = [
+  "http://localhost:5173",
+  process.env.FRONTEND_URL,
+].filter(Boolean);
+
+console.log("Allowed frontend origins:", allowedOrigins);
 
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: function (origin, callback) {
+      // Requests without an Origin header are allowed.
+      // This includes direct health checks and server-to-server requests.
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, origin);
+      }
+
+      console.warn("Blocked CORS origin:", origin);
+      return callback(new Error("Origin not allowed by CORS"));
+    },
     credentials: true,
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Accept", "Authorization"],
   })
 );
 
@@ -43,14 +68,12 @@ app.use(cookieParser());
 // PUBLIC ROUTES
 // ===============================
 
-// Home route
 app.get("/", (req, res) => {
   res.json({
     message: "TaskFlow API is running successfully!",
   });
 });
 
-// Health check
 app.get("/api/health", (req, res) => {
   const connected = mongoose.connection.readyState === 1;
 
@@ -62,14 +85,12 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Authentication routes
 app.use("/api/auth", authRoutes);
 
 // ===============================
 // PROTECTED ROUTES
 // ===============================
 
-// All routes below require authentication.
 app.use("/api/activities", authMiddleware);
 app.use("/api/projects", authMiddleware);
 app.use("/api/tasks", authMiddleware);
@@ -93,7 +114,6 @@ async function recordActivity(userId, activityData) {
 // ACTIVITY ROUTES
 // ===============================
 
-// Get the latest 30 activities belonging to this user
 app.get("/api/activities", async (req, res) => {
   try {
     const activities = await Activity.find({
@@ -114,7 +134,6 @@ app.get("/api/activities", async (req, res) => {
 // PROJECT ROUTES
 // ===============================
 
-// Get all projects belonging to this user
 app.get("/api/projects", async (req, res) => {
   try {
     const projects = await Project.find({
@@ -129,7 +148,6 @@ app.get("/api/projects", async (req, res) => {
   }
 });
 
-// Create a project
 app.post("/api/projects", async (req, res) => {
   try {
     const { id, name, description, color } = req.body;
@@ -164,7 +182,6 @@ app.post("/api/projects", async (req, res) => {
   }
 });
 
-// Edit a project
 app.patch("/api/projects/:id", async (req, res) => {
   try {
     const { name, description, color } = req.body;
@@ -228,7 +245,6 @@ app.patch("/api/projects/:id", async (req, res) => {
   }
 });
 
-// Delete a project and its own tasks
 app.delete("/api/projects/:id", async (req, res) => {
   try {
     const project = await Project.findOneAndDelete({
@@ -270,7 +286,6 @@ app.delete("/api/projects/:id", async (req, res) => {
 // TASK ROUTES
 // ===============================
 
-// Get all tasks belonging to this user
 app.get("/api/tasks", async (req, res) => {
   try {
     const tasks = await Task.find({
@@ -285,7 +300,6 @@ app.get("/api/tasks", async (req, res) => {
   }
 });
 
-// Create a task
 app.post("/api/tasks", async (req, res) => {
   try {
     const {
@@ -356,7 +370,6 @@ app.post("/api/tasks", async (req, res) => {
   }
 });
 
-// Edit task details or update task status
 app.patch("/api/tasks/:id", async (req, res) => {
   try {
     const {
@@ -498,7 +511,6 @@ app.patch("/api/tasks/:id", async (req, res) => {
   }
 });
 
-// Delete an individual task
 app.delete("/api/tasks/:id", async (req, res) => {
   try {
     const task = await Task.findOneAndDelete({
@@ -538,21 +550,30 @@ app.delete("/api/tasks/:id", async (req, res) => {
 async function startServer() {
   try {
     if (!process.env.MONGO_URI) {
-      throw new Error("MONGO_URI is missing from .env");
+      throw new Error("MONGO_URI is missing from environment variables.");
     }
 
     if (!process.env.JWT_SECRET) {
-      throw new Error("JWT_SECRET is missing from .env");
+      throw new Error("JWT_SECRET is missing from environment variables.");
     }
+
+    if (
+      process.env.NODE_ENV === "production" &&
+      !process.env.FRONTEND_URL
+    ) {
+      throw new Error(
+        "FRONTEND_URL is missing from production environment variables."
+      );
+    }
+
+    console.log("Production frontend URL:", process.env.FRONTEND_URL || "Not set");
 
     await mongoose.connect(process.env.MONGO_URI);
 
     console.log("MongoDB connected successfully");
 
     app.listen(PORT, () => {
-      console.log(
-        `TaskFlow backend running on http://localhost:${PORT}`
-      );
+      console.log(`TaskFlow backend running on port ${PORT}`);
     });
   } catch (error) {
     console.error("Failed to start backend:", error.message);

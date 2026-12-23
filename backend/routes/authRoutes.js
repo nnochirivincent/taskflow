@@ -34,6 +34,19 @@ const authLimiter = rateLimit({
   },
 });
 
+// Shared authentication cookie settings
+function getAuthCookieOptions() {
+  const isProduction = process.env.NODE_ENV === "production";
+
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    maxAge: 8 * 60 * 60 * 1000,
+    path: "/",
+  };
+}
+
 // Create authentication token
 function createToken(userId) {
   return jwt.sign(
@@ -43,15 +56,9 @@ function createToken(userId) {
   );
 }
 
-// Set secure login cookie
+// Set authentication cookie
 function setAuthCookie(res, token) {
-  res.cookie("taskflowToken", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 8 * 60 * 60 * 1000,
-    path: "/",
-  });
+  res.cookie("taskflowToken", token, getAuthCookieOptions());
 }
 
 // ===============================
@@ -60,8 +67,6 @@ function setAuthCookie(res, token) {
 
 router.post("/register", authLimiter, async (req, res) => {
   try {
-    // Registration stays disabled until existing data
-    // has been successfully assigned to the first account.
     const migrationCompleted = await User.exists({
       legacyDataMigrated: true,
     });
@@ -222,12 +227,7 @@ router.get("/me", authMiddleware, async (req, res) => {
 // ===============================
 
 router.post("/logout", (req, res) => {
-  res.clearCookie("taskflowToken", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-  });
+  res.clearCookie("taskflowToken", getAuthCookieOptions());
 
   return res.json({
     message: "Logged out successfully.",
